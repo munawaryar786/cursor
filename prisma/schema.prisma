@@ -1,0 +1,270 @@
+// prisma/schema.prisma
+// Provider: MongoDB (production). Use `prisma db push` to sync schema.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// BOOKINGS
+// ============================================
+model Booking {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  bookingRef        String   @unique
+  status            String   @default("PENDING")
+
+  // Service
+  serviceType       String
+
+  // Trip Details
+  pickupAddress     String
+  dropoffAddress    String
+  scheduledDate     String
+  scheduledTime     String
+  passengerCount    Int      @default(1)
+  luggageType       String   @default("NONE")
+
+  // Accessibility
+  wheelchairNeeded  Boolean  @default(false)
+
+  // Airport
+  flightNumber      String?
+  airline           String?
+  waitAndGreet      Boolean  @default(false)
+
+  // Customer
+  customerName      String
+  customerEmail     String?
+  customerPhone     String
+  customerPhoneCode String   @default("+421")
+  languagePref      String   @default("slovak")
+  specialNotes      String?
+  phoneVerified     Boolean  @default(false)
+
+  // Payment
+  paymentMethod     String
+  cashAgreed        Boolean  @default(false)
+
+  // Tracking
+  sourceDomain      String?
+
+  // Pricing & Constraints
+  estimatedPrice    Float?
+  distanceKm        Float?
+  vehicleRequired   String?  @default("STANDARD")
+  platformFee       Float?
+  driverPayout      Float?
+
+  // Pickup coords for nearest-driver dispatch
+  pickupLat         Float?
+  pickupLng         Float?
+
+  // Auto-dispatch (no admin assign required)
+  driverId          String?  @db.ObjectId
+  driver            Driver?  @relation(fields: [driverId], references: [id])
+  offeredDriverIds  String[] @default([])
+  offerExpiresAt    DateTime?
+  dispatchMode      String   @default("NOW")
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  otps              OTP[]
+
+  @@index([status])
+  @@index([driverId])
+  @@index([createdAt])
+}
+
+// ============================================
+// OTP VERIFICATION
+// ============================================
+model OTP {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  code      String
+  phone     String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  // booking = existing booking flow; register / change_phone = customer auth
+  purpose   String   @default("booking")
+
+  // Relation — optional so auth OTPs do not require a booking
+  bookingId String?  @db.ObjectId
+  booking   Booking? @relation(fields: [bookingId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([bookingId, code])
+  @@index([phone, purpose])
+  @@index([expiresAt])
+}
+
+// ============================================
+// CUSTOMER USERS (phone + password login)
+// ============================================
+model User {
+  id                   String    @id @default(auto()) @map("_id") @db.ObjectId
+  phone                String    @unique
+  phoneCode            String    @default("+421")
+  email                String?   @unique
+  fullName             String?
+  passwordHash         String
+  phoneVerified        Boolean   @default(false)
+  emailVerified        Boolean   @default(false)
+  passwordResetToken   String?
+  passwordResetExpires DateTime?
+  emailVerifyToken     String?
+  emailVerifyExpires   DateTime?
+  pendingEmail         String?
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([phone])
+  @@index([email])
+  @@index([passwordResetToken])
+  @@map("users")
+}
+
+// ============================================
+// DRIVERS (Admin-created only, no signup)
+// ============================================
+model Driver {
+  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
+  fullName           String
+  phone              String    @unique
+  email              String?   @unique
+  licenseNumber      String?
+  status             String    @default("ACTIVE")
+
+  // Vehicle
+  vehicleType        String?
+  vehiclePlate       String?
+
+  // Location Tracking
+  currentLat         Float?
+  currentLng         Float?
+  lastLocationUpdate DateTime?
+  isOnTrip           Boolean   @default(false)
+  isOnline           Boolean   @default(false)
+
+  // Auth (admin creates credentials — bcrypt hash)
+  passwordHash       String?
+
+  // Relations
+  bookings           Booking[]
+  locationHistory    DriverLocation[]
+  notifications      DriverNotification[]
+
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+// ============================================
+// DRIVER LOCATION HISTORY
+// ============================================
+model DriverLocation {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  driverId  String   @db.ObjectId
+  driver    Driver   @relation(fields: [driverId], references: [id])
+
+  lat       Float
+  lng       Float
+  speed     Float?
+  heading   Float?
+
+  timestamp DateTime @default(now())
+
+  @@index([driverId, timestamp])
+  @@map("driver_locations")
+}
+
+// ============================================
+// DRIVER NOTIFICATIONS (new job, reminders)
+// ============================================
+model DriverNotification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  driverId  String   @db.ObjectId
+  driver    Driver   @relation(fields: [driverId], references: [id])
+
+  type      String
+  title     String
+  body      String
+  bookingId String?  @db.ObjectId
+  read      Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([driverId, read])
+  @@index([driverId, createdAt])
+  @@map("driver_notifications")
+}
+
+// ============================================
+// ADMIN USERS
+// ============================================
+model AdminUser {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         String   @default("DISPATCHER")
+
+  createdAt    DateTime @default(now())
+}
+
+// ============================================
+// VEHICLES (For rental service)
+// ============================================
+model Vehicle {
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  plateNumber          String   @unique
+  type                 String
+  brand                String?
+  model                String?
+  year                 Int?
+  maxPassengers        Int      @default(4)
+  wheelchairAccessible Boolean  @default(false)
+
+  // Rental
+  isRental             Boolean  @default(false)
+  rentalStatus         String   @default("AVAILABLE")
+  weeklyRate           Float?
+
+  status               String   @default("ACTIVE")
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+// ============================================
+// CONTACT MESSAGES
+// ============================================
+model ContactMessage {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  email     String
+  subject   String
+  message   String
+  createdAt DateTime @default(now())
+}
+
+// ============================================
+// RENTAL INQUIRIES
+// ============================================
+model RentalInquiry {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  phone       String
+  vehicleType String
+  message     String?
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+}
