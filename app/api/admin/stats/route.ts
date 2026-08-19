@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
     const sumSplit = (
       rows: { estimatedPrice: number | null; platformFee: number | null; driverPayout: number | null }[]
     ) => {
-      return rows.reduce(
+      return rows.reduce<{ trips: number; fare: number; platform: number; driver: number }>(
         (acc, r) => {
           const s =
             r.platformFee != null && r.driverPayout != null

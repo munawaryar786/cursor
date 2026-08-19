@@ -30,15 +30,23 @@ function payoutOf(b: { estimatedPrice: number | null; driverPayout: number | nul
   return splitFare(b.estimatedPrice || 0);
 }
 
-function sum(rows: { fareTotal: number; platformFee: number; driverPayout: number }[]) {
-  return rows.reduce(
+type EarningsTotals = {
+  trips: number;
+  fareTotal: number;
+  platformFee: number;
+  driverPayout: number;
+};
+
+function sum(rows: { fareTotal: number; platformFee: number; driverPayout: number }[]): EarningsTotals {
+  const initial: EarningsTotals = { trips: 0, fareTotal: 0, platformFee: 0, driverPayout: 0 };
+  return rows.reduce<EarningsTotals>(
     (acc, r) => ({
       trips: acc.trips + 1,
       fareTotal: acc.fareTotal + r.fareTotal,
       platformFee: acc.platformFee + r.platformFee,
       driverPayout: acc.driverPayout + r.driverPayout,
     }),
-    { trips: 0, fareTotal: 0, platformFee: 0, driverPayout: 0 }
+    initial
   );
 }
 
